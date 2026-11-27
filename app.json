@@ -1,25 +1,54 @@
 {
   "expo": {
-    "name": "splitwise-app",
-    "slug": "splitwise-app",
+    "name": "SplitEasy",
+    "slug": "spliteasy",
+    "scheme": "spliteasy",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "com.yourcompany.spliteasy",
+      "infoPlist": {
+        "NSContactsUsageDescription": "Pick friends from your contacts to split expenses with them by mobile number.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.yourcompany.spliteasy",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0F9D7A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "permissions": [
+        "android.permission.READ_CONTACTS"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "name": "SplitEasy",
+      "shortName": "SplitEasy",
+      "lang": "en",
+      "themeColor": "#0F9D7A",
+      "backgroundColor": "#F6F8F7",
+      "description": "Split bills with friends using just their mobile number."
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Pick friends from your contacts to split expenses with them by mobile number."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
