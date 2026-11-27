@@ -155,7 +155,7 @@ export default function AddExpense() {
               placeholder="0.00"
               placeholderTextColor={colors.faint}
               keyboardType="decimal-pad"
-              style={[s.input, { flex: 1, fontSize: 28, fontWeight: '700', minHeight: 60 }]}
+              style={[s.input, { flex: 1, minWidth: 0, fontSize: 28, fontWeight: '700', minHeight: 60 }]}
             />
           </View>
 
