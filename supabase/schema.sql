@@ -77,9 +77,15 @@ create table if not exists public.expense_splits (
 create index if not exists expense_splits_phone_idx on public.expense_splits (phone);
 
 -- ---------------------------------------------------------------------
--- Helper functions (security definer so policies don't recurse)
+-- Helper functions (security definer so policies don't recurse).
+-- They live in the `private` schema, which PostgREST does not expose, so they
+-- can't be called as /rest/v1/rpc/... — only RLS policies and the RPCs use them.
 -- ---------------------------------------------------------------------
-create or replace function public.my_phone()
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+create or replace function private.my_phone()
 returns text language sql stable security definer set search_path = '' as $$
   select case
            when u.phone is null or u.phone = '' then null
@@ -89,23 +95,23 @@ returns text language sql stable security definer set search_path = '' as $$
   from auth.users u where u.id = auth.uid()
 $$;
 
-create or replace function public.is_group_member(gid uuid)
+create or replace function private.is_group_member(gid uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.group_members m
-    where m.group_id = gid and m.phone = public.my_phone()
+    where m.group_id = gid and m.phone = private.my_phone()
   )
 $$;
 
-create or replace function public.can_see_expense(eid uuid)
+create or replace function private.can_see_expense(eid uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.expenses e
     where e.id = eid and (
-      (e.group_id is not null and public.is_group_member(e.group_id))
-      or e.paid_by = public.my_phone()
+      (e.group_id is not null and private.is_group_member(e.group_id))
+      or e.paid_by = private.my_phone()
       or exists (select 1 from public.expense_splits s
-                 where s.expense_id = e.id and s.phone = public.my_phone())
+                 where s.expense_id = e.id and s.phone = private.my_phone())
     )
   )
 $$;
@@ -124,8 +130,8 @@ drop policy if exists "own profile read"   on public.profiles;
 drop policy if exists "own profile insert" on public.profiles;
 drop policy if exists "own profile update" on public.profiles;
 create policy "own profile read"   on public.profiles for select using (id = auth.uid());
-create policy "own profile insert" on public.profiles for insert with check (id = auth.uid() and phone = public.my_phone());
-create policy "own profile update" on public.profiles for update using (id = auth.uid()) with check (phone = public.my_phone());
+create policy "own profile insert" on public.profiles for insert with check (id = auth.uid() and phone = private.my_phone());
+create policy "own profile update" on public.profiles for update using (id = auth.uid()) with check (phone = private.my_phone());
 
 drop policy if exists "own contacts" on public.contacts;
 create policy "own contacts" on public.contacts for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
@@ -133,8 +139,8 @@ create policy "own contacts" on public.contacts for all using (owner_id = auth.u
 drop policy if exists "members read group"   on public.groups;
 drop policy if exists "members update group" on public.groups;
 drop policy if exists "creator deletes group" on public.groups;
-create policy "members read group"    on public.groups for select using (public.is_group_member(id));
-create policy "members update group"  on public.groups for update using (public.is_group_member(id));
+create policy "members read group"    on public.groups for select using (private.is_group_member(id));
+create policy "members update group"  on public.groups for update using (private.is_group_member(id));
 create policy "creator deletes group" on public.groups for delete using (created_by = auth.uid());
 -- groups are inserted through create_group() only
 
@@ -142,19 +148,19 @@ drop policy if exists "members read members"   on public.group_members;
 drop policy if exists "members add members"    on public.group_members;
 drop policy if exists "members update members" on public.group_members;
 drop policy if exists "members remove members" on public.group_members;
-create policy "members read members"   on public.group_members for select using (public.is_group_member(group_id));
-create policy "members add members"    on public.group_members for insert with check (public.is_group_member(group_id));
-create policy "members update members" on public.group_members for update using (public.is_group_member(group_id));
-create policy "members remove members" on public.group_members for delete using (public.is_group_member(group_id));
+create policy "members read members"   on public.group_members for select using (private.is_group_member(group_id));
+create policy "members add members"    on public.group_members for insert with check (private.is_group_member(group_id));
+create policy "members update members" on public.group_members for update using (private.is_group_member(group_id));
+create policy "members remove members" on public.group_members for delete using (private.is_group_member(group_id));
 
 drop policy if exists "involved read expense"   on public.expenses;
 drop policy if exists "involved delete expense" on public.expenses;
-create policy "involved read expense"   on public.expenses for select using (public.can_see_expense(id));
-create policy "involved delete expense" on public.expenses for delete using (public.can_see_expense(id));
+create policy "involved read expense"   on public.expenses for select using (private.can_see_expense(id));
+create policy "involved delete expense" on public.expenses for delete using (private.can_see_expense(id));
 -- expenses are inserted/updated through save_expense() only
 
 drop policy if exists "involved read splits" on public.expense_splits;
-create policy "involved read splits" on public.expense_splits for select using (public.can_see_expense(expense_id));
+create policy "involved read splits" on public.expense_splits for select using (private.can_see_expense(expense_id));
 
 -- ---------------------------------------------------------------------
 -- RPCs
@@ -163,7 +169,7 @@ create or replace function public.create_group(
   p_name text, p_kind text, p_currency text, p_members jsonb
 ) returns uuid language plpgsql security definer set search_path = '' as $$
 declare
-  me   text := public.my_phone();
+  me   text := private.my_phone();
   gid  uuid;
   myname text;
   m    jsonb;
@@ -192,7 +198,7 @@ create or replace function public.save_expense(
   p_spent_on date, p_notes text, p_is_settlement boolean, p_splits jsonb
 ) returns uuid language plpgsql security definer set search_path = '' as $$
 declare
-  me    text := public.my_phone();
+  me    text := private.my_phone();
   eid   uuid := p_id;
   total numeric;
   s     jsonb;
@@ -208,7 +214,7 @@ begin
   end if;
 
   if p_group_id is not null then
-    if not public.is_group_member(p_group_id) then raise exception 'You are not in this group'; end if;
+    if not private.is_group_member(p_group_id) then raise exception 'You are not in this group'; end if;
     select ph into bad from (
       select p_paid_by as ph union select x->>'phone' from jsonb_array_elements(p_splits) x
     ) q where not exists (select 1 from public.group_members m where m.group_id = p_group_id and m.phone = q.ph) limit 1;
@@ -220,7 +226,7 @@ begin
   end if;
 
   if eid is not null then
-    if not public.can_see_expense(eid) then raise exception 'Expense not found'; end if;
+    if not private.can_see_expense(eid) then raise exception 'Expense not found'; end if;
     update public.expenses set
       group_id = p_group_id, description = trim(p_description), amount = p_amount,
       currency = coalesce(p_currency, currency), paid_by = p_paid_by,
@@ -252,25 +258,25 @@ returns table (phone text, name text) language sql stable security definer set s
   where p.phone = any(p_phones) and p.name <> '' and (
     exists (select 1 from public.group_members a
             join public.group_members b on a.group_id = b.group_id
-            where a.phone = public.my_phone() and b.phone = p.phone)
+            where a.phone = private.my_phone() and b.phone = p.phone)
     or exists (select 1 from public.expenses e
                left join public.expense_splits s on s.expense_id = e.id
-               where public.can_see_expense(e.id) and (s.phone = p.phone or e.paid_by = p.phone))
+               where private.can_see_expense(e.id) and (s.phone = p.phone or e.paid_by = p.phone))
   )
 $$;
 
 revoke all on function public.create_group(text, text, text, jsonb) from public, anon;
 revoke all on function public.save_expense(uuid, uuid, text, numeric, text, text, text, text, date, text, boolean, jsonb) from public, anon;
 revoke all on function public.lookup_names(text[]) from public, anon;
-revoke all on function public.my_phone() from public, anon;
-revoke all on function public.is_group_member(uuid) from public, anon;
-revoke all on function public.can_see_expense(uuid) from public, anon;
+revoke all on function private.my_phone() from public, anon;
+revoke all on function private.is_group_member(uuid) from public, anon;
+revoke all on function private.can_see_expense(uuid) from public, anon;
 grant execute on function public.create_group(text, text, text, jsonb) to authenticated;
 grant execute on function public.save_expense(uuid, uuid, text, numeric, text, text, text, text, date, text, boolean, jsonb) to authenticated;
 grant execute on function public.lookup_names(text[]) to authenticated;
-grant execute on function public.my_phone() to authenticated;
-grant execute on function public.is_group_member(uuid) to authenticated;
-grant execute on function public.can_see_expense(uuid) to authenticated;
+grant execute on function private.my_phone() to authenticated;
+grant execute on function private.is_group_member(uuid) to authenticated;
+grant execute on function private.can_see_expense(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- Realtime (live updates when friends add expenses)
