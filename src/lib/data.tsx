@@ -213,9 +213,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return err?.message ?? null;
       },
       async setSimplifyDebts(groupId, on) {
-        const { error: err } = await supabase.from('groups').update({ simplify_debts: on }).eq('id', groupId);
+        // Flip it on screen straight away, then save; a failed save is rolled back by the refresh below.
+        setGroups((gs) => gs.map((x) => (x.id === groupId ? { ...x, simplify_debts: on } : x)));
+        const { data, error: err } = await supabase.from('groups').update({ simplify_debts: on }).eq('id', groupId).select('id');
+        const saved = !err && (data?.length ?? 0) > 0;
+        // Let any refresh that started before the save finish, so its older data can't overwrite the change.
+        await inflight.current?.catch(() => {});
         await refresh();
-        return err?.message ?? null;
+        return err?.message ?? (saved ? null : 'Couldn’t save this setting. Only group members can change it.');
       },
       async deleteGroup(groupId) {
         const { error: err } = await supabase.from('groups').delete().eq('id', groupId);

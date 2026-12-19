@@ -56,13 +56,13 @@ export default function GroupSettings() {
         <View style={{ flex: 1, paddingRight: space(3) }}>
           <T style={{ fontWeight: '600' }}>Simplify group debts</T>
           <T v="small">
-            {g.simplify_debts
+            {(g.simplify_debts ?? true)
               ? 'Combines debts to reduce the number of payments, e.g. if A owes B and B owes C, A pays C.'
               : 'Off: each person pays back the people they owe directly.'}
           </T>
         </View>
         <Switch
-          value={g.simplify_debts}
+          value={g.simplify_debts ?? true}
           onValueChange={async (on) => {
             const e = await setSimplifyDebts(g.id, on);
             if (e) notify('Couldn’t change setting', e);
