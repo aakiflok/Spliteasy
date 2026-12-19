@@ -4,13 +4,15 @@ import { colors, radius, space } from '../theme';
 import { T } from './ui';
 
 /** Totals card: "You are owed $X · You owe $Y". */
-export function Summary({ balances }: { balances: Record<string, Multi> }) {
-  const owed: Multi = {};
-  const owe: Multi = {};
-  for (const m of Object.values(balances)) {
-    for (const [cur, v] of Object.entries(m)) {
-      if (v > 0) addMulti(owed, cur, v);
-      else addMulti(owe, cur, v);
+export function Summary({ balances, totals }: { balances?: Record<string, Multi>; totals?: { owed: Multi; owe: Multi } }) {
+  const owed: Multi = { ...totals?.owed };
+  const owe: Multi = { ...totals?.owe };
+  if (!totals) {
+    for (const m of Object.values(balances ?? {})) {
+      for (const [cur, v] of Object.entries(m)) {
+        if (v > 0) addMulti(owed, cur, v);
+        else addMulti(owe, cur, v);
+      }
     }
   }
   const net: Multi = { ...owed };

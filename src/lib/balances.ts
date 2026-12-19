@@ -118,6 +118,27 @@ export function groupTransfers(expenses: Expense[], simplifyOn: boolean): Transf
   return simplifyOn ? simplify(netByPhone(expenses)) : directDebts(expenses);
 }
 
+/**
+ * What I am owed / owe overall, the way the app suggests settling:
+ * each group follows its own "Simplify group debts" setting, and expenses outside groups are person-to-person.
+ */
+export function myTotals(me: string, groups: Group[], expenses: Expense[]): { owed: Multi; owe: Multi } {
+  const owed: Multi = {};
+  const owe: Multi = {};
+  const inGroup = new Set(groups.map((g) => g.id));
+  for (const g of groups) {
+    for (const t of groupTransfers(expenses.filter((e) => e.group_id === g.id), g.simplify_debts ?? true)) {
+      if (t.to === me) addMulti(owed, t.currency, t.cents);
+      else if (t.from === me) addMulti(owe, t.currency, -t.cents);
+    }
+  }
+  const loose = expenses.filter((e) => !e.group_id || !inGroup.has(e.group_id));
+  for (const per of Object.values(pairwise(me, loose))) {
+    for (const [cur, v] of Object.entries(per)) addMulti(v > 0 ? owed : owe, cur, v);
+  }
+  return { owed, owe };
+}
+
 /** What an expense means for `me`: positive = I lent, negative = I borrowed. */
 export function myImpact(e: Expense, me: string): { paid: number; share: number; net: number } {
   const paid = e.paid_by === me ? c(e.amount) : 0;

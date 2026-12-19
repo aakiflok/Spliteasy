@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { directDebts, groupTransfers, netByPhone, pairwise, simplify, type Expense } from '../src/lib/balances';
+import { directDebts, groupTransfers, myTotals, netByPhone, pairwise, simplify, type Expense } from '../src/lib/balances';
 import { toE164 } from '../src/lib/phone';
 import { computeSplits, distribute } from '../src/lib/split';
 
@@ -111,4 +111,17 @@ test('groupTransfers follows the simplify setting', () => {
   const list = [exp(B, 10, [[A, 10]]), exp(C, 10, [[B, 10]])];
   assert.equal(groupTransfers(list, true).length, 1);
   assert.equal(groupTransfers(list, false).length, 2);
+});
+
+test('overall totals follow each group simplify setting', () => {
+  // A paid for B and C; B paid for A. Pairwise A is owed by C (20) and B (10) minus B's own 5 = mixed per person.
+  const list = [exp(A, 30, [[B, 15], [C, 15]]), exp(B, 20, [[A, 10], [C, 10]]), exp(C, 10, [[A, 10]])];
+  const g = (simplify_debts: boolean) => [{ id: 'g', name: 'G', kind: 'home' as const, currency: 'CAD', simplify_debts, created_by: null, created_at: '', group_members: [] }];
+  // A is net +30 -10 -10 = +10 owed overall; simplified shows only the net, never owed+owe.
+  const on = myTotals(A, g(true), list);
+  assert.deepEqual(on.owed, { CAD: 1000 });
+  assert.deepEqual(on.owe, {});
+  // direct mode keeps each person's own debt: owed by B 5 net, owed by C 15, but A owes C 10 -> net per pair
+  const off = myTotals(A, g(false), list);
+  assert.equal((off.owed.CAD ?? 0) + (off.owe.CAD ?? 0), 1000);
 });

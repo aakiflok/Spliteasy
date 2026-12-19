@@ -5,13 +5,14 @@ import { Fab } from '../../components/Fab';
 import { Summary } from '../../components/Summary';
 import { Avatar, BalanceLine, Button, Empty, ListRow, s } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
-import { netByPhone } from '../../lib/balances';
+import { myTotals, netByPhone } from '../../lib/balances';
 import { useData } from '../../lib/data';
 import { GROUP_KINDS, space } from '../../theme';
 
 export default function GroupsScreen() {
   const { phone: me } = useAuth();
-  const { groups, expenses, balances, loading, refresh } = useData();
+  const { groups, expenses, loading, refresh } = useData();
+  const totals = useMemo(() => (me ? myTotals(me, groups, expenses) : { owed: {}, owe: {} }), [me, groups, expenses]);
 
   const rows = useMemo(
     () =>
@@ -28,7 +29,7 @@ export default function GroupsScreen() {
         data={rows}
         keyExtractor={(r) => r.g.id}
         refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} />}
-        ListHeaderComponent={<Summary balances={balances} />}
+        ListHeaderComponent={<Summary totals={totals} />}
         ItemSeparatorComponent={() => <View style={s.sep} />}
         renderItem={({ item: { g, mine } }) => (
           <ListRow
