@@ -1,16 +1,29 @@
-import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ScrollView, Switch, View } from 'react-native';
 import { confirm, notify } from '../../lib/dialog';
 import { Avatar, Button, Card, Chip, Field, T } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { CURRENCIES } from '../../lib/money';
 import { formatPhone } from '../../lib/phone';
+import { disablePush, enablePush, getPushState, pushAvailable, type PushState } from '../../lib/push';
 import { colors, space } from '../../theme';
 
 export default function AccountScreen() {
   const { profile, phone, saveProfile, signOut } = useAuth();
   const [name, setName] = useState(profile?.name ?? '');
   const [busy, setBusy] = useState(false);
+  const [push, setPush] = useState<PushState>('unsupported');
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    getPushState().then(setPush);
+  }, []);
+  async function togglePush(on: boolean) {
+    setPushBusy(true);
+    const err = on ? await enablePush() : await disablePush();
+    setPush(await getPushState());
+    setPushBusy(false);
+    if (err) notify('Notifications', err);
+  }
   const dirty = name.trim() !== (profile?.name ?? '');
 
   async function save() {
@@ -38,6 +51,25 @@ export default function AccountScreen() {
           ))}
         </View>
       </Card>
+      {pushAvailable && push !== 'unsupported' ? (
+        <Card style={{ marginTop: space(4) }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flex: 1, paddingRight: space(3) }}>
+              <T style={{ fontWeight: '700' }}>Notifications on this device</T>
+              <T v="small">
+                {push === 'needs-install'
+                  ? 'On iPhone, first add SplitEasy to your Home Screen (Share → Add to Home Screen), open it from there, then turn this on.'
+                  : push === 'blocked'
+                    ? 'Blocked in your browser settings. Allow notifications for this site to turn them on.'
+                    : 'Get an alert when someone adds an expense, records a payment, or adds you to a group. Your own changes don’t notify you.'}
+              </T>
+            </View>
+            {push === 'on' || push === 'off' ? (
+              <Switch value={push === 'on'} onValueChange={togglePush} disabled={pushBusy} trackColor={{ true: colors.brand }} />
+            ) : null}
+          </View>
+        </Card>
+      ) : null}
       <Card style={{ marginTop: space(4) }}>
         <T v="label">How it works</T>
         <T style={{ color: colors.sub, lineHeight: 22 }}>
