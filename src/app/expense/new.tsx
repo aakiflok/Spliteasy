@@ -7,7 +7,7 @@ import { Avatar, Button, Chip, Field, Icon, Segmented, T, s } from '../../compon
 import { useAuth } from '../../lib/auth';
 import { useData, type Contact } from '../../lib/data';
 import { CURRENCIES, money, toCents } from '../../lib/money';
-import { pickReceiptPhoto, scanReceipt, toFormFields } from '../../lib/receipt';
+import { canScanReceipts, pickReceiptPhoto, scanReceipt, toFormFields } from '../../lib/receipt';
 import { computeSplits, type SplitType } from '../../lib/split';
 import { CATEGORIES, colors, radius, space } from '../../theme';
 
@@ -54,13 +54,17 @@ export default function AddExpense() {
   });
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
 
   async function scan(source: 'camera' | 'library') {
     const photo = await pickReceiptPhoto(source);
     if (!photo) return;
     if ('error' in photo) return notify('Couldn’t get the photo', photo.error);
     setScanning(true);
-    const r = await scanReceipt(photo, currency);
+    setScanStatus('Reading receipt…');
+    const r = await scanReceipt(photo.uri, currency, (f, label) =>
+      setScanStatus(label.includes('loading') ? 'Getting the receipt reader ready (first time only)…' : `Reading receipt… ${Math.round(f * 100)}%`),
+    );
     setScanning(false);
     if (r.error || !r.receipt) return notify('Couldn’t read that receipt', r.error);
     if (!r.receipt.is_receipt) return notify('That doesn’t look like a receipt', 'Try a clearer photo, or fill it in by hand.');
@@ -159,14 +163,16 @@ export default function AddExpense() {
 
         {/* What */}
         <View style={{ padding: space(4) }}>
-          {!editing ? (
+          {!editing && canScanReceipts ? (
             <View style={{ marginBottom: space(4) }}>
               <T v="label">Scan a receipt</T>
               <View style={{ flexDirection: 'row', gap: space(2) }}>
                 <Button title="Take photo" icon="camera-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('camera')} loading={scanning} disabled={scanning} />
                 <Button title="Choose photo" icon="image-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('library')} disabled={scanning} />
               </View>
-              <T v="small" style={{ marginTop: 6 }}>Fills in the shop, total and date for you to check. The photo isn’t saved.</T>
+              <T v="small" style={{ marginTop: 6 }}>
+                {scanning ? scanStatus : 'Fills in the shop, total and date for you to check. The photo stays on your device and isn’t saved.'}
+              </T>
             </View>
           ) : null}
           <Field label="Description" value={description} onChangeText={setDescription} placeholder="e.g. Dinner at Pai" />

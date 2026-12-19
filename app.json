@@ -45,13 +45,6 @@
         {
           "contactsPermission": "Pick friends from your contacts to split expenses with them by mobile number."
         }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "Choose a receipt photo to fill in an expense. The photo isn't saved.",
-          "cameraPermission": "Take a photo of a receipt to fill in an expense. The photo isn't saved."
-        }
       ]
     ],
     "experiments": {

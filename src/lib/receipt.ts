@@ -1,32 +1,32 @@
 import * as ImagePicker from 'expo-image-picker';
-import { supabase } from './supabase';
+import { ocrSupported, readReceiptText } from './ocr';
 import type { ScannedReceipt } from './receiptFields';
+import { parseReceiptText } from './receiptText';
 
 export { toFormFields, type ReceiptFields, type ScannedReceipt } from './receiptFields';
 
-export type Photo = { base64: string; mediaType: string };
+/** Receipt scanning reads the photo in the browser, so it is only offered on the website. */
+export const canScanReceipts = ocrSupported;
 
-/** Opens the camera or photo library. The picture is only held in memory and sent once; it is never saved. */
-export async function pickReceiptPhoto(source: 'camera' | 'library'): Promise<Photo | { error: string } | null> {
-  if (source === 'camera') {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return { error: 'Camera access is off. You can allow it in your browser or phone settings.' };
-  }
-  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.5, base64: true, allowsEditing: false };
+/** Opens the camera or photo library. The photo is only held in memory while it is read; it is never saved or uploaded. */
+export async function pickReceiptPhoto(source: 'camera' | 'library'): Promise<{ uri: string } | { error: string } | null> {
+  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1, allowsEditing: false, cameraType: ImagePicker.CameraType.back };
   const res = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
   if (res.canceled) return null;
-  const asset = res.assets[0];
-  if (!asset?.base64) return { error: 'Couldn’t read that photo.' };
-  return { base64: asset.base64, mediaType: asset.mimeType === 'image/png' || asset.mimeType === 'image/webp' ? asset.mimeType : 'image/jpeg' };
+  const uri = res.assets[0]?.uri;
+  return uri ? { uri } : { error: 'Couldn’t open that photo.' };
 }
 
-export async function scanReceipt(photo: Photo, currency: string): Promise<{ receipt?: ScannedReceipt; error?: string }> {
-  const { data, error } = await supabase.functions.invoke('scan-receipt', { body: { image: photo.base64, mediaType: photo.mediaType, currency } });
-  if (error) {
-    // Edge function errors carry the friendly message in the response body.
-    const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
-    return { error: body?.error ?? 'Couldn’t read that receipt. Fill it in by hand.' };
+export async function scanReceipt(
+  uri: string,
+  formCurrency: string,
+  onProgress?: (fraction: number, label: string) => void,
+): Promise<{ receipt?: ScannedReceipt; error?: string }> {
+  try {
+    const text = await readReceiptText(uri, onProgress);
+    return { receipt: parseReceiptText(text, formCurrency) };
+  } catch (e) {
+    console.warn('receipt scan failed', e);
+    return { error: 'Couldn’t read that receipt. Check your connection for the first scan, or fill it in by hand.' };
   }
-  if (!data?.receipt) return { error: data?.error ?? 'Couldn’t read that receipt.' };
-  return { receipt: data.receipt as ScannedReceipt };
 }

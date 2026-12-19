@@ -6,6 +6,7 @@
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@supabase/supabase-js": "^2.119.2",
+    "@tesseract.js-data/eng": "^1.0.0",
     "expo": "~58.1.0",
     "expo-constants": "~58.0.16",
     "expo-contacts": "~58.0.11",
@@ -22,7 +23,8 @@
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
     "react-native-url-polyfill": "^4.0.0",
-    "react-native-web": "~0.21.4"
+    "react-native-web": "~0.21.4",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -42,7 +44,8 @@
     "test": "tsx --test tests/*.test.ts",
     "lint": "expo lint",
     "icons": "node scripts/make-icons.mjs",
-    "build:web": "node scripts/make-icons.mjs && expo export --platform web"
+    "build:web": "node scripts/make-icons.mjs && node scripts/copy-ocr-assets.mjs && expo export --platform web",
+    "ocr-assets": "node scripts/copy-ocr-assets.mjs"
   },
   "private": true
 }
