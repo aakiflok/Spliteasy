@@ -39,6 +39,7 @@ type DataState = {
   addMembers: (groupId: string, members: Contact[]) => Promise<string | null>;
   removeMember: (groupId: string, phone: string) => Promise<string | null>;
   renameGroup: (groupId: string, name: string) => Promise<string | null>;
+  setSimplifyDebts: (groupId: string, on: boolean) => Promise<string | null>;
   deleteGroup: (groupId: string) => Promise<string | null>;
   saveContact: (c: Contact) => Promise<string | null>;
   saveExpense: (x: SaveExpenseInput) => Promise<{ id?: string; error?: string }>;
@@ -208,6 +209,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
       async renameGroup(groupId, name) {
         const { error: err } = await supabase.from('groups').update({ name }).eq('id', groupId);
+        await refresh();
+        return err?.message ?? null;
+      },
+      async setSimplifyDebts(groupId, on) {
+        const { error: err } = await supabase.from('groups').update({ simplify_debts: on }).eq('id', groupId);
         await refresh();
         return err?.message ?? null;
       },

@@ -5,7 +5,7 @@ import { ExpenseRow } from '../../components/ExpenseRow';
 import { Fab } from '../../components/Fab';
 import { Avatar, Button, Empty, Icon, T, s } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
-import { netByPhone, simplify } from '../../lib/balances';
+import { groupTransfers, netByPhone } from '../../lib/balances';
 import { useData } from '../../lib/data';
 import { formatMulti, isZero, money } from '../../lib/money';
 import { GROUP_KINDS, colors, space } from '../../theme';
@@ -20,7 +20,7 @@ export default function GroupScreen() {
 
   const list = useMemo(() => expenses.filter((e) => e.group_id === id), [expenses, id]);
   const net = useMemo(() => netByPhone(list), [list]);
-  const transfers = useMemo(() => simplify(net), [net]);
+  const transfers = useMemo(() => groupTransfers(list, g?.simplify_debts ?? true), [list, g?.simplify_debts]);
   const mine = transfers.filter((t) => t.from === me || t.to === me);
   const sections = useMemo(() => {
     const by = new Map<string, typeof list>();

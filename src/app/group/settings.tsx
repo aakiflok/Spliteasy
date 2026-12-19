@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { confirm, notify } from '../../lib/dialog';
 import { PeoplePicker } from '../../components/PeoplePicker';
 import { Avatar, Button, Field, Icon, T, s } from '../../components/ui';
@@ -14,7 +14,7 @@ import { colors, space } from '../../theme';
 export default function GroupSettings() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { phone: me, session } = useAuth();
-  const { groups, expenses, nameOf, addMembers, removeMember, renameGroup, deleteGroup } = useData();
+  const { groups, expenses, nameOf, addMembers, removeMember, renameGroup, setSimplifyDebts, deleteGroup } = useData();
   const g = groups.find((x) => x.id === id);
   const [name, setName] = useState(g?.name ?? '');
   const [adding, setAdding] = useState<Contact[]>([]);
@@ -50,6 +50,26 @@ export default function GroupSettings() {
       <View style={{ padding: space(4) }}>
         <Field label="Group name" value={name} onChangeText={setName} />
         {name.trim() && name.trim() !== g.name ? <Button title="Save name" onPress={() => renameGroup(g.id, name.trim())} /> : null}
+      </View>
+
+      <View style={[s.listRow, { marginBottom: space(2) }]}>
+        <View style={{ flex: 1, paddingRight: space(3) }}>
+          <T style={{ fontWeight: '600' }}>Simplify group debts</T>
+          <T v="small">
+            {g.simplify_debts
+              ? 'Combines debts to reduce the number of payments, e.g. if A owes B and B owes C, A pays C.'
+              : 'Off: each person pays back the people they owe directly.'}
+          </T>
+        </View>
+        <Switch
+          value={g.simplify_debts}
+          onValueChange={async (on) => {
+            const e = await setSimplifyDebts(g.id, on);
+            if (e) notify('Couldn’t change setting', e);
+          }}
+          trackColor={{ true: colors.brand }}
+          accessibilityLabel="Simplify group debts"
+        />
       </View>
 
       <T v="label" style={{ paddingHorizontal: space(4) }}>Members ({g.group_members.length})</T>

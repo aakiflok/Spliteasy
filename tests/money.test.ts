@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { netByPhone, pairwise, simplify, type Expense } from '../src/lib/balances';
+import { directDebts, groupTransfers, netByPhone, pairwise, simplify, type Expense } from '../src/lib/balances';
 import { toE164 } from '../src/lib/phone';
 import { computeSplits, distribute } from '../src/lib/split';
 
@@ -93,4 +93,22 @@ test('phone normalisation', () => {
   assert.equal(toE164('+91 98765 43210', 'CA'), '+919876543210');
   assert.equal(toE164('0091 98765 43210', 'CA'), '+919876543210');
   assert.equal(toE164('12', 'CA'), null);
+});
+
+test('direct debts keep each pair separate and cancel opposites', () => {
+  // A owes B 10, B owes C 10: without simplifying, A still pays B and B pays C.
+  const list = [exp(B, 10, [[A, 10]]), exp(C, 10, [[B, 10]])];
+  const t = directDebts(list);
+  assert.equal(t.length, 2);
+  assert.ok(t.some((x) => x.from === A && x.to === B && x.cents === 1000));
+  assert.ok(t.some((x) => x.from === B && x.to === C && x.cents === 1000));
+  // opposite debts between the same pair net off
+  const both = [exp(B, 30, [[A, 30]]), exp(A, 10, [[B, 10]])];
+  assert.deepEqual(directDebts(both), [{ from: A, to: B, cents: 2000, currency: 'CAD' }]);
+});
+
+test('groupTransfers follows the simplify setting', () => {
+  const list = [exp(B, 10, [[A, 10]]), exp(C, 10, [[B, 10]])];
+  assert.equal(groupTransfers(list, true).length, 1);
+  assert.equal(groupTransfers(list, false).length, 2);
 });

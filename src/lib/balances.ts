@@ -23,6 +23,8 @@ export type Group = {
   name: string;
   kind: 'trip' | 'home' | 'couple' | 'other';
   currency: string;
+  /** When true the group suggests the fewest possible payments; when false, each person pays whoever they owe. */
+  simplify_debts: boolean;
   created_by: string | null;
   created_at: string;
   group_members: Member[];
@@ -89,6 +91,31 @@ export function simplify(net: Record<string, Multi>): Transfer[] {
     }
   }
   return out;
+}
+
+/** Who owes whom directly: each pair's debts cancel out, but nobody is routed through a third person. */
+export function directDebts(expenses: Expense[]): Transfer[] {
+  const owed = new Map<string, number>(); // key "from|to|currency" -> cents `from` owes `to`
+  for (const e of expenses) {
+    for (const s of e.expense_splits) {
+      if (s.phone === e.paid_by) continue;
+      const k = `${s.phone}|${e.paid_by}|${e.currency}`;
+      owed.set(k, (owed.get(k) ?? 0) + c(s.share));
+    }
+  }
+  const out: Transfer[] = [];
+  for (const [k, cents] of owed) {
+    const [from, to, currency] = k.split('|');
+    const back = owed.get(`${to}|${from}|${currency}`) ?? 0;
+    // only emit the larger direction of each pair, once
+    if (cents > back) out.push({ from, to, cents: cents - back, currency });
+  }
+  return out.sort((a, b) => b.cents - a.cents);
+}
+
+/** Suggested payments for a group, honouring its "Simplify group debts" setting. */
+export function groupTransfers(expenses: Expense[], simplifyOn: boolean): Transfer[] {
+  return simplifyOn ? simplify(netByPhone(expenses)) : directDebts(expenses);
 }
 
 /** What an expense means for `me`: positive = I lent, negative = I borrowed. */

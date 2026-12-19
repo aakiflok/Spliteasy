@@ -4,7 +4,7 @@ import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { notify } from '../lib/dialog';
 import { Avatar, Button, Empty, Icon, T, s } from '../components/ui';
 import { useAuth } from '../lib/auth';
-import { netByPhone, simplify, type Transfer } from '../lib/balances';
+import { groupTransfers, type Transfer } from '../lib/balances';
 import { useData } from '../lib/data';
 import { money, toCents } from '../lib/money';
 import { colors, space } from '../theme';
@@ -19,7 +19,10 @@ export default function SettleUp() {
 
   const options: Transfer[] = useMemo(() => {
     if (groupId) {
-      const all = simplify(netByPhone(expenses.filter((e) => e.group_id === groupId)));
+      const all = groupTransfers(
+        expenses.filter((e) => e.group_id === groupId),
+        group?.simplify_debts ?? true,
+      );
       return [...all.filter((t) => t.from === me || t.to === me), ...all.filter((t) => t.from !== me && t.to !== me)];
     }
     if (phone && me) {
@@ -28,7 +31,7 @@ export default function SettleUp() {
       );
     }
     return [];
-  }, [groupId, phone, me, expenses, balances]);
+  }, [groupId, group, phone, me, expenses, balances]);
 
   const [pick, setPick] = useState(0);
   const chosen = options[Math.min(pick, Math.max(options.length - 1, 0))];

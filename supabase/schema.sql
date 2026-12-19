@@ -35,9 +35,11 @@ create table if not exists public.groups (
   name       text not null check (length(trim(name)) > 0),
   kind       text not null default 'other' check (kind in ('trip','home','couple','other')),
   currency   text not null default 'CAD',
+  simplify_debts boolean not null default true, -- suggest fewest payments (Splitwise "Simplify group debts")
   created_by uuid references auth.users on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
+alter table public.groups add column if not exists simplify_debts boolean not null default true;
 
 create table if not exists public.group_members (
   group_id  uuid not null references public.groups on delete cascade,
