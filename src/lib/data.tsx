@@ -22,6 +22,8 @@ export type SaveExpenseInput = {
   notes?: string | null;
   isSettlement?: boolean;
   splits: { phone: string; cents: number }[];
+  /** undefined = leave the saved items alone; an array (even empty) replaces them. */
+  items?: { name: string; cents: number; category: string }[];
 };
 
 type DataState = {
@@ -78,13 +80,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const run = (async () => {
       const [g, e, c] = await Promise.all([
         supabase.from('groups').select('*, group_members(*)').order('created_at', { ascending: false }),
-        supabase.from('expenses').select('*, expense_splits(*)').order('spent_on', { ascending: false }).order('created_at', { ascending: false }).limit(2000),
+        supabase.from('expenses').select('*, expense_splits(*), expense_items(*)').order('spent_on', { ascending: false }).order('created_at', { ascending: false }).limit(2000),
         supabase.from('contacts').select('phone, name').order('name'),
       ]);
       const err = g.error ?? e.error ?? c.error;
       setError(err ? err.message : null);
       const gs = (g.data as Group[]) ?? [];
-      const es = (e.data as Expense[]) ?? [];
+      const es = ((e.data as Expense[]) ?? []).map((x) => (x.expense_items?.length ? { ...x, expense_items: [...x.expense_items].sort((a, b) => a.position - b.position) } : x));
       setGroups(gs);
       setExpenses(es);
       setContacts((c.data as Contact[]) ?? []);
@@ -246,6 +248,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           p_notes: x.notes ?? null,
           p_is_settlement: !!x.isSettlement,
           p_splits: x.splits.map((s) => ({ phone: s.phone, share: fromCents(s.cents) })),
+          p_items: x.items ? x.items.map((i) => ({ name: i.name, amount: fromCents(i.cents), category: i.category })) : null,
         });
         if (err) return { error: err.message };
         await refresh();

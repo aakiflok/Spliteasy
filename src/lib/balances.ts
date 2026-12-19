@@ -1,6 +1,7 @@
 import { addMulti, type Multi } from './money';
 
 export type Split = { phone: string; share: number };
+export type ExpenseItem = { id: string; position: number; name: string; amount: number; category: string };
 export type Expense = {
   id: string;
   group_id: string | null;
@@ -16,6 +17,8 @@ export type Expense = {
   created_by: string | null;
   created_at: string;
   expense_splits: Split[];
+  /** Receipt rows, when entered. Sorted by position. */
+  expense_items?: ExpenseItem[];
 };
 export type Member = { group_id: string; phone: string; name: string };
 export type Group = {

@@ -52,6 +52,10 @@ export default function AddExpense() {
     // Re-derive inputs from stored shares (shares/percent become exact amounts on edit).
     return Object.fromEntries(editing.expense_splits.map((x) => [x.phone, String(x.share)]));
   });
+  type Row = { name: string; amount: string; category: string };
+  const [items, setItems] = useState<Row[]>(() =>
+    (editing?.expense_items ?? []).map((i) => ({ name: i.name, amount: i.amount.toFixed(2), category: i.category })),
+  );
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState('');
@@ -74,7 +78,9 @@ export default function AddExpense() {
     if (f.currency) setCurrency(f.currency);
     if (f.category) setCategory(f.category);
     if (f.spentOn) setSpentOn(f.spentOn);
+    if (f.items?.length) setItems(f.items.map((i) => ({ name: i.name, amount: (i.cents / 100).toFixed(2), category: i.category })));
     if (!f.amount) notify('Couldn’t read the total', 'Please type the amount in.');
+    else if (!f.items?.length) notify('Total filled in', 'Couldn’t read the individual rows. You can add them by hand below if you want.');
   }
 
   const participants = useMemo(() => {
@@ -85,6 +91,11 @@ export default function AddExpense() {
   const payer = participants.includes(paidBy) ? paidBy : (me ?? participants[0] ?? '');
 
   const totalCents = toCents(amount);
+  const itemRows = items.map((i) => ({ ...i, cents: toCents(i.amount) }));
+  const itemsSum = itemRows.reduce((a, i) => a + (Number.isFinite(i.cents) ? i.cents : 0), 0);
+  const itemsDiff = Number.isFinite(totalCents) && totalCents > 0 ? totalCents - itemsSum : null;
+  const patchItem = (idx: number, patch: Partial<Row>) => setItems((xs) => xs.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
+
   const included = splitType === 'equal' ? participants.filter((p) => !excluded.has(p)) : participants;
   const result = computeSplits(totalCents, included, splitType, values);
   const shareOf = (p: string) => (result.ok ? result.splits.find((x) => x.phone === p)?.cents ?? 0 : 0);
@@ -101,6 +112,15 @@ export default function AddExpense() {
     if (participants.length < 2) return notify('Add someone to split with', 'Choose a group or add a friend by mobile number.');
     if (!result.ok) return notify('Check the split', result.error);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) return notify('Date should look like 2026-11-27');
+    const bad = itemRows.find((i) => i.amount.trim() && !Number.isFinite(i.cents));
+    if (bad) return notify('Check the items', `“${bad.name || 'An item'}” has an amount that isn’t a number.`);
+    const itemsPayload =
+      items.length || editing?.expense_items?.length
+        ? itemRows
+            .filter((i) => i.name.trim() || (Number.isFinite(i.cents) && i.cents !== 0))
+            .filter((i) => Number.isFinite(i.cents) && i.cents !== 0)
+            .map((i) => ({ name: i.name.trim() || 'Item', cents: i.cents, category: i.category }))
+        : undefined;
     setBusy(true);
     const r = await saveExpense({
       id: editing?.id,
@@ -114,6 +134,7 @@ export default function AddExpense() {
       spentOn,
       notes: notes.trim() || null,
       splits: result.splits,
+      items: itemsPayload,
     });
     setBusy(false);
     if (r.error) return notify('Couldn’t save', r.error);
@@ -171,7 +192,7 @@ export default function AddExpense() {
                 <Button title="Choose photo" icon="image-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('library')} disabled={scanning} />
               </View>
               <T v="small" style={{ marginTop: 6 }}>
-                {scanning ? scanStatus : 'Fills in the shop, total and date for you to check. The photo stays on your device and isn’t saved.'}
+                {scanning ? scanStatus : 'Fills in the shop, total, date and each row for you to check. The photo stays on your device and isn’t saved.'}
               </T>
             </View>
           ) : null}
@@ -220,6 +241,59 @@ export default function AddExpense() {
               { key: 'shares', label: 'Shares' },
             ]}
           />
+        </View>
+
+        <View style={{ padding: space(4), paddingBottom: space(2) }}>
+          <T v="label">Items (optional)</T>
+          <T v="small" style={{ marginBottom: space(2) }}>
+            Every row of the receipt, so Reports can show where each dollar went. Tap the icon to change an item’s category.
+          </T>
+          {items.map((it, idx) => {
+            const cat = CATEGORIES.find((c) => c.key === it.category) ?? CATEGORIES[0];
+            return (
+              <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: space(2) }}>
+                <Pressable
+                  accessibilityLabel={`Category: ${cat.label}. Tap to change`}
+                  onPress={() => patchItem(idx, { category: CATEGORIES[(CATEGORIES.indexOf(cat) + 1) % CATEGORIES.length].key })}
+                  style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Icon name={cat.icon} size={22} color={colors.sub} />
+                </Pressable>
+                <TextInput
+                  value={it.name}
+                  onChangeText={(v) => patchItem(idx, { name: v })}
+                  placeholder="Item"
+                  placeholderTextColor={colors.faint}
+                  style={[s.input, { flex: 1, minWidth: 0, minHeight: 44 }]}
+                />
+                <TextInput
+                  value={it.amount}
+                  onChangeText={(v) => patchItem(idx, { amount: v })}
+                  placeholder="0.00"
+                  placeholderTextColor={colors.faint}
+                  keyboardType="numbers-and-punctuation"
+                  style={[s.input, { width: 86, minHeight: 44, marginLeft: space(2), textAlign: 'right' }]}
+                />
+                <Pressable accessibilityLabel="Remove item" hitSlop={8} onPress={() => setItems((xs) => xs.filter((_, i) => i !== idx))} style={{ width: 36, alignItems: 'center' }}>
+                  <Icon name="close-circle" size={22} color={colors.faint} />
+                </Pressable>
+              </View>
+            );
+          })}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+            <Chip label="Add item" icon="add" onPress={() => setItems((xs) => [...xs, { name: '', amount: '', category }])} />
+            {items.length && itemsDiff !== null ? (
+              itemsDiff === 0 ? (
+                <T v="small" style={{ color: colors.brandDark, fontWeight: '600' }}>Items add up to the total ✓</T>
+              ) : (
+                <Pressable onPress={() => setAmount((itemsSum / 100).toFixed(2))} hitSlop={6}>
+                  <T v="small" style={{ color: colors.owe, fontWeight: '600' }}>
+                    Items total {money(itemsSum, currency)}, {money(Math.abs(itemsDiff), currency)} {itemsDiff > 0 ? 'less' : 'more'} than the amount. Tap to use the items total.
+                  </T>
+                </Pressable>
+              )
+            ) : null}
+          </View>
         </View>
 
         <View style={{ backgroundColor: colors.card, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line }}>

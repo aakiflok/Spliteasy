@@ -26,6 +26,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={tab('Groups', 'people')} />
       <Tabs.Screen name="friends" options={tab('Friends', 'person')} />
       <Tabs.Screen name="activity" options={tab('Activity', 'pulse')} />
+      <Tabs.Screen name="reports" options={tab('Reports', 'bar-chart')} />
       <Tabs.Screen name="account" options={tab('Account', 'settings')} />
     </Tabs>
   );

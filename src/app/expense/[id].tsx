@@ -69,6 +69,25 @@ export default function ExpenseDetail() {
         ))}
       </Card>
 
+      {e.expense_items?.length ? (
+        <Card style={{ marginTop: space(4), padding: 0, overflow: 'hidden' }}>
+          <T v="label" style={{ padding: space(3), paddingBottom: 0 }}>Items</T>
+          {e.expense_items.map((i) => {
+            const c = CATEGORIES.find((x) => x.key === i.category) ?? CATEGORIES[0];
+            return (
+              <View key={i.id}>
+                <View style={s.sep} />
+                <View style={s.listRow}>
+                  <Icon name={c.icon} size={20} color={colors.sub} />
+                  <T style={{ flex: 1, marginLeft: space(3) }} numberOfLines={2}>{i.name}</T>
+                  <T style={{ fontWeight: '600' }}>{money(Math.round(i.amount * 100), e.currency)}</T>
+                </View>
+              </View>
+            );
+          })}
+        </Card>
+      ) : null}
+
       {e.notes ? (
         <Card style={{ marginTop: space(4) }}>
           <T v="label">Notes</T>

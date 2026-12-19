@@ -78,6 +78,16 @@ create table if not exists public.expense_splits (
 );
 create index if not exists expense_splits_phone_idx on public.expense_splits (phone);
 
+create table if not exists public.expense_items (
+  id         uuid primary key default gen_random_uuid(),
+  expense_id uuid not null references public.expenses on delete cascade,
+  position   int  not null default 0,
+  name       text not null check (length(trim(name)) > 0),
+  amount     numeric(12,2) not null,            -- may be negative (discounts)
+  category   text not null default 'general'
+);
+create index if not exists expense_items_expense_idx on public.expense_items (expense_id);
+
 -- ---------------------------------------------------------------------
 -- Helper functions (security definer so policies don't recurse).
 -- They live in the `private` schema, which PostgREST does not expose, so they
@@ -164,6 +174,11 @@ create policy "involved delete expense" on public.expenses for delete using (pri
 drop policy if exists "involved read splits" on public.expense_splits;
 create policy "involved read splits" on public.expense_splits for select using (private.can_see_expense(expense_id));
 
+alter table public.expense_items enable row level security;
+drop policy if exists "involved read items" on public.expense_items;
+create policy "involved read items" on public.expense_items for select using (private.can_see_expense(expense_id));
+-- items are written through save_expense() only
+
 -- ---------------------------------------------------------------------
 -- RPCs
 -- ---------------------------------------------------------------------
@@ -197,13 +212,16 @@ end $$;
 create or replace function public.save_expense(
   p_id uuid, p_group_id uuid, p_description text, p_amount numeric,
   p_currency text, p_paid_by text, p_split_type text, p_category text,
-  p_spent_on date, p_notes text, p_is_settlement boolean, p_splits jsonb
+  p_spent_on date, p_notes text, p_is_settlement boolean, p_splits jsonb,
+  p_items jsonb default null
 ) returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   me    text := private.my_phone();
   eid   uuid := p_id;
   total numeric;
   s     jsonb;
+  it    jsonb;
+  pos   int := 0;
   bad   text;
 begin
   if me is null then raise exception 'Not signed in with a phone number'; end if;
@@ -250,6 +268,19 @@ begin
     insert into public.expense_splits (expense_id, phone, share)
     values (eid, s->>'phone', (s->>'share')::numeric);
   end loop;
+
+  -- Receipt line items: null = leave as they are; an array (even empty) replaces them.
+  if p_items is not null then
+    if jsonb_typeof(p_items) <> 'array' then raise exception 'Items must be a list'; end if;
+    if jsonb_array_length(p_items) > 200 then raise exception 'Too many items (max 200)'; end if;
+    delete from public.expense_items where expense_id = eid;
+    for it in select * from jsonb_array_elements(p_items) loop
+      pos := pos + 1;
+      insert into public.expense_items (expense_id, position, name, amount, category)
+      values (eid, pos, left(coalesce(nullif(trim(it->>'name'), ''), 'Item'), 120),
+              round((it->>'amount')::numeric, 2), coalesce(nullif(trim(it->>'category'), ''), 'general'));
+    end loop;
+  end if;
   return eid;
 end $$;
 
@@ -268,13 +299,13 @@ returns table (phone text, name text) language sql stable security definer set s
 $$;
 
 revoke all on function public.create_group(text, text, text, jsonb) from public, anon;
-revoke all on function public.save_expense(uuid, uuid, text, numeric, text, text, text, text, date, text, boolean, jsonb) from public, anon;
+revoke all on function public.save_expense(uuid, uuid, text, numeric, text, text, text, text, date, text, boolean, jsonb, jsonb) from public, anon;
 revoke all on function public.lookup_names(text[]) from public, anon;
 revoke all on function private.my_phone() from public, anon;
 revoke all on function private.is_group_member(uuid) from public, anon;
 revoke all on function private.can_see_expense(uuid) from public, anon;
 grant execute on function public.create_group(text, text, text, jsonb) to authenticated;
-grant execute on function public.save_expense(uuid, uuid, text, numeric, text, text, text, text, date, text, boolean, jsonb) to authenticated;
+grant execute on function public.save_expense(uuid, uuid, text, numeric, text, text, text, text, date, text, boolean, jsonb, jsonb) to authenticated;
 grant execute on function public.lookup_names(text[]) to authenticated;
 grant execute on function private.my_phone() to authenticated;
 grant execute on function private.is_group_member(uuid) to authenticated;

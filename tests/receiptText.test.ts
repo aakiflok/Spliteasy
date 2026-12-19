@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findDate, findTotal, parseAmount, parseReceiptText } from '../src/lib/receiptText';
+import { findDate, findTotal, parseAmount, parseReceiptItems, parseReceiptText } from '../src/lib/receiptText';
 
 test('amounts in different formats', () => {
   assert.equal(parseAmount('32.14'), 32.14);
@@ -77,4 +77,12 @@ test('no total word: falls back to the biggest amount but ignores cash and chang
 test('junk text is not treated as a receipt', () => {
   const r = parseReceiptText('hello there\n\n');
   assert.equal(r.total, 0);
+});
+
+test('reads item rows, discounts and tax so they add up to the total', () => {
+  const lines = ['COSTCO', '1234567 KIRKLAND MILK 2L   6.99 A', ' 2 @ 3.49', '7654321 BREAD  3.49', 'COUPON SAVINGS   1.00-', 'SUBTOTAL  9.48', 'HST 13%   1.23', 'TOTAL  10.71', 'VISA  10.71'];
+  const items = parseReceiptItems(lines);
+  assert.deepEqual(items.map((i) => i.cents), [699, 349, -100, 123]);
+  assert.equal(items.reduce((a, i) => a + i.cents, 0), 1071);
+  assert.equal(items.at(-1)?.name, 'Tax');
 });

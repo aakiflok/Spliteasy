@@ -8,7 +8,11 @@ export type ScannedReceipt = {
   total: number;
   currency: string;
   category: string;
+  /** Every row of the receipt (name + price), if they could be read. */
+  items?: ReceiptItem[];
 };
+
+export type ReceiptItem = { name: string; cents: number; category: string };
 
 /** Cleaned-up values ready to drop into the Add expense form; anything unreadable is left undefined. */
 export type ReceiptFields = {
@@ -17,6 +21,7 @@ export type ReceiptFields = {
   currency?: string;
   category?: string;
   spentOn?: string;
+  items?: ReceiptItem[];
 };
 
 /** Validates what the model returned so a wrong or odd value never lands in the form. */
@@ -32,6 +37,17 @@ export function toFormFields(r: Partial<ScannedReceipt>, allowedCurrencies: read
     const d = new Date(r.date + 'T12:00:00');
     const tomorrow = new Date(today.getTime() + 864e5);
     if (!Number.isNaN(d.getTime()) && d <= tomorrow && d.getFullYear() >= today.getFullYear() - 2) out.spentOn = r.date;
+  }
+  if (Array.isArray(r.items)) {
+    const items = r.items
+      .filter((i) => i && typeof i.name === 'string' && Number.isFinite(i.cents) && Math.abs(i.cents) < 100_000_000 && i.cents !== 0)
+      .slice(0, 200)
+      .map((i) => ({
+        name: i.name.trim().slice(0, 120) || 'Item',
+        cents: Math.round(i.cents),
+        category: CATEGORIES.some((c) => c.key === i.category) ? i.category : 'general',
+      }));
+    if (items.length) out.items = items;
   }
   return out;
 }

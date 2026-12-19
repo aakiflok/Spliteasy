@@ -1,4 +1,4 @@
-import type { ScannedReceipt } from './receiptFields';
+import type { ReceiptItem, ScannedReceipt } from './receiptFields';
 
 /**
  * Turns the raw text read from a receipt photo into the fields for an expense.
@@ -121,6 +121,57 @@ function guessCurrency(text: string): string {
 
 const DAY_FIRST_CURRENCIES = ['INR', 'GBP', 'EUR', 'AED', 'AUD', 'SGD', 'PKR', 'BDT', 'SAR'];
 
+const TOTAL_LINE = /\b(sub\s*-?\s*total|total|amount\s*due|balance\s*due|grand\s*total)\b/i;
+const TAX_LINE = /\b(hst|gst|pst|qst|vat|sales\s*tax|tax)\b/i;
+const NOISE_LINE = /\b(visa|master\s*card|mastercard|amex|debit|credit|interac|card|cash|change|tender(ed)?|approval|auth(orization)?|ref(erence)?|trans(action)?|terminal|cashier|clerk|server|table|invoice|receipt|phone|tel|store\s*#?|thank|survey|points?|member|balance|rounding|tip|gratuity)\b/i;
+const DISCOUNT_LINE = /\b(discount|coupon|promo|savings?|offer|reduction|member\s*price)\b/i;
+const QTY_ONLY = /^\s*\(?\d+(?:[.,]\d+)?\s*(?:@|x|×|kg|lb|lbs|g|ea|each|\/)/i;
+
+/** Reads "NAME ........ 4.99" rows from the part of the receipt above the total. */
+export function parseReceiptItems(lines: string[], fallbackCategory = 'general'): ReceiptItem[] {
+  const stop = lines.findIndex((l) => /\b(sub\s*-?\s*total|total|amount\s*due|grand\s*total)\b/i.test(l) && amountsIn(l).length > 0 && !NOT_A_TOTAL_ITEMS.test(l));
+  const body = stop > 0 ? lines.slice(0, stop) : lines;
+  const grand = lines.findIndex((l) => /\b(total|amount\s*due|grand\s*total)\b/i.test(l) && !/sub\s*-?\s*total/i.test(l) && !NOT_A_TOTAL_ITEMS.test(l) && amountsIn(l).length > 0);
+  const taxZone = grand > 0 ? lines.slice(0, grand) : body;
+  const items: ReceiptItem[] = [];
+  let taxCents = 0;
+  for (const raw of taxZone) {
+    if (!TAX_LINE.test(raw)) continue;
+    const nums = [...raw.matchAll(AMOUNT)];
+    const v = nums.length ? parseAmount(nums[nums.length - 1][1]) : null;
+    if (v && v > 0 && !/\bsales\b.*\bitem/i.test(raw)) taxCents += Math.round(v * 100);
+  }
+  for (const raw of body) {
+    const line = raw.replace(/[|_]+/g, ' ').trim();
+    const nums = [...line.matchAll(AMOUNT)];
+    if (!nums.length) continue;
+    const last = nums[nums.length - 1];
+    const value = parseAmount(last[1]);
+    if (value === null || value <= 0) continue;
+    const before = line.slice(0, last.index).trim();
+    const after = line.slice(last.index! + last[0].length).trim();
+    const negative = /^-/.test(after) || /-\s*$/.test(before) || /\bCR\b/i.test(after) || DISCOUNT_LINE.test(before);
+    const cents = Math.round(value * 100) * (negative ? -1 : 1);
+    if (TAX_LINE.test(before)) continue;
+    if (NOISE_LINE.test(before) || TOTAL_LINE.test(before) || QTY_ONLY.test(before)) continue;
+    const name = before
+      .replace(/^\s*\d{4,}\s+/, '') // product code
+      .replace(/[$€£₹]/g, '')
+      .replace(/\s+\d+(?:[.,]\d+)?\s*(?:@|x|×)\s*[\d.,]*\s*$/i, '') // trailing "2 @ 3.49"
+      .replace(/[\s.\-:*]+$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if ((name.match(/[A-Za-z\u00C0-\u024F]/g) ?? []).length < 2) continue;
+    if (/\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/.test(name)) continue; // a date line
+    const title = name === name.toUpperCase() ? name.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : name;
+    const cat = guessCategory(name);
+    items.push({ name: title.slice(0, 120), cents, category: cat === 'general' ? fallbackCategory : cat });
+  }
+  if (items.length && taxCents > 0) items.push({ name: 'Tax', cents: taxCents, category: 'general' });
+  return items;
+}
+const NOT_A_TOTAL_ITEMS = /total\s*(tax|taxes|savings|saved|discount|items?|qty|points)|tax\s*total|items?\s*total|you\s*saved/i;
+
 export function parseReceiptText(text: string, formCurrency = 'CAD'): ScannedReceipt {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const currency = guessCurrency(text);
@@ -128,12 +179,15 @@ export function parseReceiptText(text: string, formCurrency = 'CAD'): ScannedRec
   const total = findTotal(lines);
   const merchant = findMerchant(lines);
   const date = findDate(text, dayFirst) ?? '';
+  const category = guessCategory(text);
+  const items = parseReceiptItems(lines, category);
   return {
     is_receipt: total !== null || merchant !== '',
     merchant,
     date,
     total: total ?? 0,
     currency,
-    category: guessCategory(text),
+    category,
+    items,
   };
 }
