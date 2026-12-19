@@ -7,6 +7,7 @@ import { Avatar, Button, Chip, Field, Icon, Segmented, T, s } from '../../compon
 import { useAuth } from '../../lib/auth';
 import { useData, type Contact } from '../../lib/data';
 import { CURRENCIES, money, toCents } from '../../lib/money';
+import { pickReceiptPhoto, scanReceipt, toFormFields } from '../../lib/receipt';
 import { computeSplits, type SplitType } from '../../lib/split';
 import { CATEGORIES, colors, radius, space } from '../../theme';
 
@@ -52,6 +53,25 @@ export default function AddExpense() {
     return Object.fromEntries(editing.expense_splits.map((x) => [x.phone, String(x.share)]));
   });
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+
+  async function scan(source: 'camera' | 'library') {
+    const photo = await pickReceiptPhoto(source);
+    if (!photo) return;
+    if ('error' in photo) return notify('Couldn’t get the photo', photo.error);
+    setScanning(true);
+    const r = await scanReceipt(photo, currency);
+    setScanning(false);
+    if (r.error || !r.receipt) return notify('Couldn’t read that receipt', r.error);
+    if (!r.receipt.is_receipt) return notify('That doesn’t look like a receipt', 'Try a clearer photo, or fill it in by hand.');
+    const f = toFormFields(r.receipt, CURRENCIES);
+    if (f.description && !description.trim()) setDescription(f.description);
+    if (f.amount) setAmount(f.amount);
+    if (f.currency) setCurrency(f.currency);
+    if (f.category) setCategory(f.category);
+    if (f.spentOn) setSpentOn(f.spentOn);
+    if (!f.amount) notify('Couldn’t read the total', 'Please type the amount in.');
+  }
 
   const participants = useMemo(() => {
     if (group) return group.group_members.map((m) => m.phone);
@@ -139,6 +159,16 @@ export default function AddExpense() {
 
         {/* What */}
         <View style={{ padding: space(4) }}>
+          {!editing ? (
+            <View style={{ marginBottom: space(4) }}>
+              <T v="label">Scan a receipt</T>
+              <View style={{ flexDirection: 'row', gap: space(2) }}>
+                <Button title="Take photo" icon="camera-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('camera')} loading={scanning} disabled={scanning} />
+                <Button title="Choose photo" icon="image-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('library')} disabled={scanning} />
+              </View>
+              <T v="small" style={{ marginTop: 6 }}>Fills in the shop, total and date for you to check. The photo isn’t saved.</T>
+            </View>
+          ) : null}
           <Field label="Description" value={description} onChangeText={setDescription} placeholder="e.g. Dinner at Pai" />
           <T v="label">Amount</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: space(4) }}>
