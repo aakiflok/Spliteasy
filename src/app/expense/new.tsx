@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { confirm, notify } from '../../lib/dialog';
@@ -57,6 +57,18 @@ export default function AddExpense() {
     (editing?.expense_items ?? []).map((i) => ({ name: i.name, amount: i.amount.toFixed(2), category: i.category })),
   );
   const [busy, setBusy] = useState(false);
+
+  // Leaving with typed-in details (or a scanned receipt) asks first, so one stray tap doesn't lose them.
+  const dirty = !editing && (description.trim() !== '' || amount.trim() !== '' || notes.trim() !== '' || items.length > 0);
+  const [leaving, setLeaving] = useState(false);
+  usePreventRemove(dirty && !leaving, ({ repeat }) => {
+    confirm('Discard this expense?', 'What you entered will be lost.', 'Discard', true).then((ok) => {
+      if (ok) {
+        setLeaving(true);
+        setTimeout(repeat, 0); // let the screen stop blocking first
+      }
+    });
+  });
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState('');
 
@@ -143,7 +155,8 @@ export default function AddExpense() {
     });
     setBusy(false);
     if (r.error) return notify('Couldn’t save', r.error);
-    router.back();
+    setLeaving(true);
+    setTimeout(() => router.back(), 0);
   }
 
   return (
@@ -152,7 +165,7 @@ export default function AddExpense() {
         options={{
           title: editing ? 'Edit expense' : 'Add expense',
           headerRight: () => (
-            <Pressable onPress={save} hitSlop={10} disabled={busy}>
+            <Pressable onPress={save} hitSlop={10} disabled={busy} style={{ paddingHorizontal: space(2), minHeight: 44, justifyContent: 'center' }}>
               <T style={{ color: colors.brandDark, fontWeight: '700' }}>Save</T>
             </Pressable>
           ),
@@ -193,8 +206,8 @@ export default function AddExpense() {
             <View style={{ marginBottom: space(4) }}>
               <T v="label">Scan a receipt</T>
               <View style={{ flexDirection: 'row', gap: space(2) }}>
-                <Button title="Take photo" icon="camera-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('camera')} loading={scanning} disabled={scanning} />
-                <Button title="Choose photo" icon="image-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('library')} disabled={scanning} />
+                <Button title="Camera" icon="camera-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('camera')} loading={scanning} disabled={scanning} />
+                <Button title="Gallery" icon="image-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('library')} disabled={scanning} />
               </View>
               <T v="small" style={{ marginTop: 6 }}>
                 {scanning ? scanStatus : 'Fills in the shop, total, date and each row for you to check. Long or crumpled receipt? Lay it flat, fill the frame, and scan it in two halves. The photo stays on your device and isn’t saved.'}

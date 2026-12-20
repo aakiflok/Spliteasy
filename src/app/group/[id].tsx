@@ -42,7 +42,7 @@ export default function GroupScreen() {
         options={{
           title: g.name,
           headerRight: () => (
-            <Pressable hitSlop={12} onPress={() => router.push({ pathname: '/group/settings', params: { id } })}>
+            <Pressable hitSlop={12} onPress={() => router.push({ pathname: '/group/settings', params: { id } })} style={{ paddingHorizontal: space(2), minHeight: 44, justifyContent: 'center' }} accessibilityLabel="Group settings">
               <Icon name="settings-outline" color={colors.brandDark} />
             </Pressable>
           ),

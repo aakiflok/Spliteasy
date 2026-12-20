@@ -3,11 +3,16 @@ import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { CloseButton } from '../components/CloseButton';
 import { T } from '../components/ui';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { DataProvider } from '../lib/data';
 import { isConfigured } from '../lib/supabase';
 import { colors, space } from '../theme';
+
+// Opening a link or refreshing inside the app (e.g. /expense/123) still puts the tabs underneath,
+// so there is always a Back button that leads home.
+export const unstable_settings = { initialRouteName: '(tabs)' };
 
 export default function RootLayout() {
   return (
@@ -66,14 +71,14 @@ function Gate() {
 
       <Stack.Protected guard={onboarded}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="group/new" options={{ title: 'New group', presentation: 'modal' }} />
+        <Stack.Screen name="group/new" options={{ title: 'New group', presentation: 'modal', headerLeft: () => <CloseButton /> }} />
         <Stack.Screen name="group/[id]" options={{ title: '' }} />
         <Stack.Screen name="group/settings" options={{ title: 'Group settings' }} />
         <Stack.Screen name="friend/[phone]" options={{ title: '' }} />
-        <Stack.Screen name="friend/add" options={{ title: 'Add friends', presentation: 'modal' }} />
-        <Stack.Screen name="expense/new" options={{ title: 'Add expense', presentation: 'modal' }} />
+        <Stack.Screen name="friend/add" options={{ title: 'Add friends', presentation: 'modal', headerLeft: () => <CloseButton /> }} />
+        <Stack.Screen name="expense/new" options={{ title: 'Add expense', presentation: 'modal', headerLeft: () => <CloseButton /> }} />
         <Stack.Screen name="expense/[id]" options={{ title: 'Expense' }} />
-        <Stack.Screen name="settle" options={{ title: 'Settle up', presentation: 'modal' }} />
+        <Stack.Screen name="settle" options={{ title: 'Settle up', presentation: 'modal', headerLeft: () => <CloseButton /> }} />
       </Stack.Protected>
     </Stack>
   );
