@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { notify } from '../../lib/dialog';
+import { confirm, notify } from '../../lib/dialog';
 import { PeoplePicker } from '../../components/PeoplePicker';
 import { Avatar, Button, Chip, Field, Icon, Segmented, T, s } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
@@ -74,11 +74,16 @@ export default function AddExpense() {
     if (!r.receipt.is_receipt) return notify('That doesn’t look like a receipt', 'Try a clearer photo, or fill it in by hand.');
     const f = toFormFields(r.receipt, CURRENCIES);
     if (f.description && !description.trim()) setDescription(f.description);
-    if (f.amount) setAmount(f.amount);
+    if (f.amount && !(items.length && Number(f.amount) < Number(amount || 0))) setAmount(f.amount);
     if (f.currency) setCurrency(f.currency);
     if (f.category) setCategory(f.category);
     if (f.spentOn) setSpentOn(f.spentOn);
-    if (f.items?.length) setItems(f.items.map((i) => ({ name: i.name, amount: (i.cents / 100).toFixed(2), category: i.category })));
+    if (f.items?.length) {
+      const rows = f.items.map((i) => ({ name: i.name, amount: (i.cents / 100).toFixed(2), category: i.category }));
+      // A second photo (e.g. the other half of a long receipt) adds to the list; Cancel replaces it instead.
+      const add = items.length > 0 && (await confirm('Add these rows to your list?', `You already have ${items.length} row${items.length === 1 ? '' : 's'}. OK adds this photo’s rows to them (good for the second half of a long receipt). Cancel replaces your list with this photo’s rows.`, 'Add rows'));
+      setItems(add ? [...items, ...rows] : rows);
+    }
     if (!f.amount) notify('Couldn’t read the total', 'Please type the amount in.');
     else if (!f.items?.length) notify('Total filled in', 'Couldn’t read the individual rows. You can add them by hand below if you want.');
   }
@@ -192,7 +197,7 @@ export default function AddExpense() {
                 <Button title="Choose photo" icon="image-outline" kind="secondary" style={{ flex: 1 }} onPress={() => scan('library')} disabled={scanning} />
               </View>
               <T v="small" style={{ marginTop: 6 }}>
-                {scanning ? scanStatus : 'Fills in the shop, total, date and each row for you to check. The photo stays on your device and isn’t saved.'}
+                {scanning ? scanStatus : 'Fills in the shop, total, date and each row for you to check. Long or crumpled receipt? Lay it flat, fill the frame, and scan it in two halves. The photo stays on your device and isn’t saved.'}
               </T>
             </View>
           ) : null}

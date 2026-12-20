@@ -123,13 +123,13 @@ const DAY_FIRST_CURRENCIES = ['INR', 'GBP', 'EUR', 'AED', 'AUD', 'SGD', 'PKR', '
 
 const TOTAL_LINE = /\b(sub\s*-?\s*total|total|amount\s*due|balance\s*due|grand\s*total)\b/i;
 const TAX_LINE = /\b(hst|gst|pst|qst|vat|sales\s*tax|tax)\b/i;
-const NOISE_LINE = /\b(visa|master\s*card|mastercard|amex|debit|credit|interac|card|cash|change|tender(ed)?|approval|auth(orization)?|ref(erence)?|trans(action)?|terminal|cashier|clerk|server|table|invoice|receipt|phone|tel|store\s*#?|thank|survey|points?|member|balance|rounding|tip|gratuity)\b/i;
+const NOISE_LINE = /mcard|\b(visa|master\s*card|mastercard|amex|debit|credit|interac|card|cash|payment|tendered|change|tender(ed)?|approval|auth(orization)?|ref(erence)?|trans(action)?|terminal|cashier|clerk|server|table|invoice|receipt|phone|tel|store\s*#?|thank|survey|points?|member|balance|rounding|tip|gratuity)\b/i;
 const DISCOUNT_LINE = /\b(discount|coupon|promo|savings?|offer|reduction|member\s*price)\b/i;
 const QTY_ONLY = /^\s*\(?\d+(?:[.,]\d+)?\s*(?:@|x|×|kg|lb|lbs|g|ea|each|\/)/i;
 
 /** Reads "NAME ........ 4.99" rows from the part of the receipt above the total. */
 export function parseReceiptItems(lines: string[], fallbackCategory = 'general'): ReceiptItem[] {
-  const stop = lines.findIndex((l) => /\b(sub\s*-?\s*total|total|amount\s*due|grand\s*total)\b/i.test(l) && amountsIn(l).length > 0 && !NOT_A_TOTAL_ITEMS.test(l));
+  const stop = lines.findIndex((l) => /(\bsub\s*-?\s*tot|\btotal|\bamount\s*due|\bgrand\s*tot)/i.test(l) && amountsIn(l).length > 0 && !NOT_A_TOTAL_ITEMS.test(l));
   const body = stop > 0 ? lines.slice(0, stop) : lines;
   const grand = lines.findIndex((l) => /\b(total|amount\s*due|grand\s*total)\b/i.test(l) && !/sub\s*-?\s*total/i.test(l) && !NOT_A_TOTAL_ITEMS.test(l) && amountsIn(l).length > 0);
   const taxZone = grand > 0 ? lines.slice(0, grand) : body;
@@ -141,10 +141,32 @@ export function parseReceiptItems(lines: string[], fallbackCategory = 'general')
     const v = nums.length ? parseAmount(nums[nums.length - 1][1]) : null;
     if (v && v > 0 && !/\bsales\b.*\bitem/i.test(raw)) taxCents += Math.round(v * 100);
   }
+  const clean = (t: string) =>
+    t
+      .replace(/^\s*\(?\d{0,3}\)?\s*\d{5,}\s+/, '') // "(2)06476734305" product codes
+      .replace(/^\s*\d{3,4}\s+(?=[A-Za-z])/, '') // short produce codes
+      .replace(/[$€£₹]/g, '')
+      .replace(/\s+\d+(?:[.,]\d+)?\s*(?:@|x|×)\s*[\d.,]*\s*$/i, '') // trailing "2 @ 3.49"
+      .replace(/(\s+[A-Z]{1,4})+\s*$/, (m, _g, off, whole) => ((whole.slice(0, off).match(/[A-Za-z]/g) ?? []).length >= 3 ? '' : m)) // tax/flag codes like MRJ, HMRJ, D
+      .replace(/[\s.\-:*]+$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  const nameOk = (n: string) => (n.match(/[A-Za-z\u00C0-\u024F]/g) ?? []).length >= 2 && !/\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/.test(n);
+  const push = (name: string, cents: number) => {
+    const title = name === name.toUpperCase() ? name.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : name;
+    const cat = guessCategory(name);
+    items.push({ name: title.slice(0, 120), cents, category: cat === 'general' ? fallbackCategory : cat });
+  };
+  // A name printed on its own line, with the price (e.g. "1.155 kg @ $1.52/kg  1.76") on the next one.
+  let pending = '';
   for (const raw of body) {
     const line = raw.replace(/[|_]+/g, ' ').trim();
     const nums = [...line.matchAll(AMOUNT)];
-    if (!nums.length) continue;
+    if (!nums.length) {
+      const n = clean(line);
+      pending = nameOk(n) && !NOISE_LINE.test(line) && !TOTAL_LINE.test(line) && !TAX_LINE.test(line) ? n : '';
+      continue;
+    }
     const last = nums[nums.length - 1];
     const value = parseAmount(last[1]);
     if (value === null || value <= 0) continue;
@@ -153,21 +175,31 @@ export function parseReceiptItems(lines: string[], fallbackCategory = 'general')
     const negative = /^-/.test(after) || /-\s*$/.test(before) || /\bCR\b/i.test(after) || DISCOUNT_LINE.test(before);
     const cents = Math.round(value * 100) * (negative ? -1 : 1);
     if (TAX_LINE.test(before)) continue;
-    if (NOISE_LINE.test(before) || TOTAL_LINE.test(before) || QTY_ONLY.test(before)) continue;
-    const name = before
-      .replace(/^\s*\d{4,}\s+/, '') // product code
-      .replace(/[$€£₹]/g, '')
-      .replace(/\s+\d+(?:[.,]\d+)?\s*(?:@|x|×)\s*[\d.,]*\s*$/i, '') // trailing "2 @ 3.49"
-      .replace(/[\s.\-:*]+$/g, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-    if ((name.match(/[A-Za-z\u00C0-\u024F]/g) ?? []).length < 2) continue;
-    if (/\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/.test(name)) continue; // a date line
-    const title = name === name.toUpperCase() ? name.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : name;
-    const cat = guessCategory(name);
-    items.push({ name: title.slice(0, 120), cents, category: cat === 'general' ? fallbackCategory : cat });
+    if (QTY_ONLY.test(before)) {
+      // "2 @ $1.99" only repeats the unit price; "1.395 kg @ $8.80/kg  12.28" ends in the line total.
+      if (nums.length >= 2 && pending) push(pending, cents);
+      pending = '';
+      continue;
+    }
+    pending = '';
+    if (NOISE_LINE.test(before) || TOTAL_LINE.test(before)) continue;
+    const name = clean(before);
+    if (nameOk(name)) push(name, cents);
   }
   if (items.length && taxCents > 0) items.push({ name: 'Tax', cents: taxCents, category: 'general' });
+  return items;
+}
+
+/** If the rows add up to more than the total, trailing rows that exactly explain the excess (a payment line read as an item) are dropped. */
+export function reconcileItems(items: ReceiptItem[], totalCents: number): ReceiptItem[] {
+  const sum = items.reduce((a, i) => a + i.cents, 0);
+  const excess = sum - totalCents;
+  if (excess <= 0 || totalCents <= 0) return items;
+  let tail = 0;
+  for (let k = items.length - 1; k >= 1; k--) {
+    tail += items[k].cents;
+    if (tail === excess) return items.slice(0, k);
+  }
   return items;
 }
 const NOT_A_TOTAL_ITEMS = /total\s*(tax|taxes|savings|saved|discount|items?|qty|points)|tax\s*total|items?\s*total|you\s*saved/i;
@@ -176,11 +208,15 @@ export function parseReceiptText(text: string, formCurrency = 'CAD'): ScannedRec
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const currency = guessCurrency(text);
   const dayFirst = DAY_FIRST_CURRENCIES.includes(currency || formCurrency);
-  const total = findTotal(lines);
+  let total = findTotal(lines);
   const merchant = findMerchant(lines);
   const date = findDate(text, dayFirst) ?? '';
   const category = guessCategory(text);
-  const items = parseReceiptItems(lines, category);
+  let items = parseReceiptItems(lines, category);
+  const sum = items.reduce((x, i) => x + i.cents, 0);
+  // A "total" far above every row combined is a misread number; the rows are the better evidence.
+  if (sum > 0 && (total === null || total * 100 > sum * 2)) total = sum / 100;
+  if (total) items = reconcileItems(items, Math.round(total * 100));
   return {
     is_receipt: total !== null || merchant !== '',
     merchant,

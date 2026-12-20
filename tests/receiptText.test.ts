@@ -86,3 +86,12 @@ test('reads item rows, discounts and tax so they add up to the total', () => {
   assert.equal(items.reduce((a, i) => a + i.cents, 0), 1071);
   assert.equal(items.at(-1)?.name, 'Tax');
 });
+
+test('a payment line is not counted as an item, and weighed produce keeps its name', () => {
+  const bulk = parseReceiptText(['Bulk Barn 618', 'Date: 12/20/2026', 'COCONUT UNSWEET SHRED   $6.63 D', '0.445 kg @ $14.89 /kg', 'Sub-Total:   $6.63', 'Total Amount:   $6.63', 'MCARD  $6.63', 'Total Tendered:   $6.63'].join('\n'));
+  assert.equal(bulk.total, 6.63);
+  assert.deepEqual(bulk.items?.map((i) => i.cents), [663]);
+
+  const nf = parseReceiptText(['NOFRILLS', '4011 BANANA', '1.155 kg @ $1.52/kg  MRJ 1.76', "(2)06476734305 LG WHT EGGS 18'S MRJ 13.96", '2 @ $6.98', '06680010145 NLSN MILK 6% MRJ 8.99', 'TOTAL 24.71'].join('\n'));
+  assert.deepEqual(nf.items?.map((i) => [i.name, i.cents]), [['Banana', 176], ["Lg Wht Eggs 18'S", 1396], ['Nlsn Milk 6%', 899]]);
+});
